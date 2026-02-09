@@ -1,0 +1,643 @@
+Plan d'implémentation PayGuinée - Intégration Paiements
+
+ Objectif
+
+ Compléter l'application PayGuinée avec l'intégration Orange Money et MTN Mobile Money pour la Guinée.
+
+ ---
+ Phase 1: Base de données et modèles
+
+ 1.1 Nouvelle table payments
+                                                                                                                         Fichier: lib/data/db/app_database.dart
+
+ CREATE TABLE payments (
+   id TEXT PRIMARY KEY,
+   sale_id TEXT NOT NULL,
+   provider TEXT NOT NULL,  -- 'orange_money' | 'mtn_momo'
+   provider_tx_id TEXT,
+   amount INTEGER NOT NULL,
+   currency TEXT DEFAULT 'GNF',
+   status TEXT DEFAULT 'pending',  -- pending|processing|completed|failed|cancelled
+   payment_method TEXT NOT NULL,   -- 'qr' | 'ussd' | 'push'
+   phone_number TEXT,
+   error_code TEXT,
+   error_message TEXT,
+   created_at TEXT NOT NULL,
+   completed_at TEXT,
+   synced INTEGER DEFAULT 0
+ );
+
+ 1.2 Modèle Payment enrichi
+
+ Fichier: lib/data/models/payment.dart
+
+ - Ajouter enums: PaymentProvider, PaymentStatus, PaymentMethod
+ - Propriétés complètes avec sérialisation JSON/Map
+ - Méthode copyWith pour les mises à jour immuables
+
+ 1.3 Repository Payment
+
+ Nouveau fichier: lib/data/repositories/payment_repository.dart
+
+ - create(), getById(), getBySaleId()
+ - updateStatus(), markSynced()
+ - getPending(), getUnsynced()
+
+ ---
+ Phase 2: Couche d'abstraction paiement
+
+ 2.1 Interface Provider
+
+ Nouveau fichier: lib/features/payment/providers/payment_provider_interface.dart
+
+ abstract class PaymentProviderInterface {
+   PaymentProvider get providerType;
+   Future<bool> isAvailable();
+   Future<PaymentResult> initiatePayment(PaymentRequest request);
+   Future<PaymentStatusResult> checkStatus(String transactionId);
+   String generateUssdCode(PaymentRequest request);
+   bool validatePhoneNumber(String phoneNumber);
+ }
+
+ 2.2 Service Payment
+
+ Nouveau fichier: lib/features/payment/services/payment_service.dart
+
+ - Orchestration des providers
+ - Gestion du flux de paiement complet
+ - Polling du statut
+
+ ---
+ Phase 3: Orange Money Guinée
+
+ 3.1 Provider Orange Money
+
+ Nouveau fichier: lib/features/payment/providers/orange_money_provider.dart
+
+ - Préfixes valides Guinée: 620-629
+ - Code USSD marchand: *144*4*1*[code]*[montant]#
+ - Validation numéro (format 224XXXXXXXXX ou 6XXXXXXXX)
+ - Messages d'erreur en français
+
+ 3.2 Configuration
+
+ Nouveau fichier: lib/features/payment/config/orange_money_config.dart
+
+ - URLs API Orange Money
+ - Limites montants (min: 1000 GNF, max: 50M GNF)
+ - Codes USSD spécifiques Guinée
+
+ ---
+ Phase 4: MTN Mobile Money Guinée
+
+ 4.1 Provider MTN MoMo
+
+ Nouveau fichier: lib/features/payment/providers/mtn_momo_provider.dart
+
+ - Préfixes valides Guinée: 660-669
+ - Code USSD marchand: *156*1*[code]*[montant]#
+ - API GSMA MoMo (Collection - Request to Pay)
+ - Mapping des statuts MTN vers PaymentStatus
+
+ 4.2 Configuration
+
+ Nouveau fichier: lib/features/payment/config/mtn_momo_config.dart
+
+ ---
+ Phase 5: Implémentation native Android USSD
+
+ 5.1 Plugin Kotlin
+
+ Nouveau fichier: android/app/src/main/kotlin/com/payguinee/app/UssdPlugin.kt
+
+ - MethodChannel com.payguinee/ussd
+ - Méthodes: launchUssd, isSupported, getSimCards, launchUssdOnSim
+ - Support dual-SIM avec détection opérateur (MCC/MNC Guinée)
+ - Fallback vers ACTION_DIAL si permission manquante
+
+ 5.2 Permissions Android
+
+ Fichier: android/app/src/main/AndroidManifest.xml
+
+ <uses-permission android:name="android.permission.CALL_PHONE" />
+ <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
+ 5.3 Launcher Flutter
+
+ Fichier: lib/features/payment/ussd_launcher.dart (mise à jour)
+
+ - Ajouter getSimCards() et launchUssdOnSim()
+ - Classes UssdResult et SimInfo
+
+ ---
+ Phase 6: Interface utilisateur
+
+ 6.1 Sélecteur de méthode de paiement
+
+ Nouveau fichier: lib/features/payment/widgets/payment_method_selector.dart
+
+ - Affichage Orange Money et MTN avec icônes
+ - Options: QR Code, USSD, Notification push
+ - Descriptions en français
+
+ 6.2 Page statut paiement
+
+ Nouveau fichier: lib/features/payment/payment_status_page.dart
+
+ - Polling automatique toutes les 5 secondes
+ - Affichage statut avec icône animée
+ - Bouton réessayer si échec
+ - Confetti si succès
+
+ 6.3 Mise à jour scan_qr_page.dart
+
+ Fichier: lib/features/payment/scan_qr_page.dart
+
+ - Compléter le TODO ligne 165
+ - Intégrer PaymentService
+ - Afficher sélecteur de provider après scan
+
+ 6.4 Assets
+
+ Nouveaux fichiers:
+ - assets/icons/orange_money.png
+ - assets/icons/mtn_momo.png
+
+ ---
+ Phase 7: Gestion d'erreurs
+
+ 7.1 Exceptions personnalisées
+
+ Nouveau fichier: lib/core/errors/payment_errors.dart
+
+ - NetworkPaymentException
+ - InsufficientFundsException
+ - InvalidPhoneNumberException
+ - PaymentTimeoutException
+
+ 7.2 Messages d'erreur français
+
+ - Orange Money: "Solde insuffisant", "Code PIN incorrect", etc.
+ - MTN: "Numéro non trouvé", "Limite atteinte", etc.
+
+ ---
+ Phase 8: Synchronisation backend
+
+ 8.1 Mise à jour ApiClient
+
+ Fichier: lib/data/data/services/api_client.dart
+
+ Ajouter endpoints:
+ - POST /api/payments - Créer paiement
+ - GET /api/payments/{id} - Statut paiement
+ - POST /api/payments/sync - Sync batch
+
+ 8.2 Mise à jour SyncRepository
+
+ Fichier: lib/data/repositories/sync_repository.dart
+
+ - Ajouter sync des payments en plus des sales
+
+ ---
+ Phase 9: Tests
+
+ 9.1 Tests unitaires
+
+ - test/data/models/payment_test.dart
+ - test/features/payment/providers/orange_money_provider_test.dart
+ - test/features/payment/providers/mtn_momo_provider_test.dart
+
+ 9.2 Tests widgets
+
+ - test/features/payment/widgets/payment_method_selector_test.dart
+ - test/features/payment/payment_status_page_test.dart
+
+ 9.3 Tests d'intégration
+
+ - integration_test/payment_flow_test.dart
+
+ ---
+ Fichiers critiques à modifier/créer
+ ┌────────────────────────────────────────────────────────────────┬──────────┬──────────┐
+ │                            Fichier                             │  Action  │ Priorité │
+ ├────────────────────────────────────────────────────────────────┼──────────┼──────────┤
+ │ lib/data/db/app_database.dart                                  │ Modifier │ Haute    │
+ ├────────────────────────────────────────────────────────────────┼──────────┼──────────┤
+ │ lib/data/models/payment.dart                                   │ Modifier │ Haute    │
+ ├────────────────────────────────────────────────────────────────┼──────────┼──────────┤
+ │ lib/data/repositories/payment_repository.dart                  │ Créer    │ Haute    │
+ ├────────────────────────────────────────────────────────────────┼──────────┼──────────┤
+ │ lib/features/payment/providers/payment_provider_interface.dart │ Créer    │ Haute    │
+ ├────────────────────────────────────────────────────────────────┼──────────┼──────────┤
+ │ lib/features/payment/providers/orange_money_provider.dart      │ Créer    │ Haute    │
+ ├────────────────────────────────────────────────────────────────┼──────────┼──────────┤
+ │ lib/features/payment/providers/mtn_momo_provider.dart          │ Créer    │ Haute    │
+ ├────────────────────────────────────────────────────────────────┼──────────┼──────────┤
+ │ lib/features/payment/services/payment_service.dart             │ Créer    │ Haute    │
+ ├────────────────────────────────────────────────────────────────┼──────────┼──────────┤
+ │ android/.../UssdPlugin.kt                                      │ Créer    │ Moyenne  │
+ ├────────────────────────────────────────────────────────────────┼──────────┼──────────┤
+ │ lib/features/payment/scan_qr_page.dart                         │ Modifier │ Moyenne  │
+ ├────────────────────────────────────────────────────────────────┼──────────┼──────────┤
+ │ lib/features/payment/widgets/payment_method_selector.dart      │ Créer    │ Moyenne  │
+ ├────────────────────────────────────────────────────────────────┼──────────┼──────────┤
+ │ lib/features/payment/payment_status_page.dart                  │ Créer    │ Moyenne  │
+ ├────────────────────────────────────────────────────────────────┼──────────┼──────────┤
+ │ lib/core/errors/payment_errors.dart                            │ Créer    │ Moyenne  │
+ ├────────────────────────────────────────────────────────────────┼──────────┼──────────┤
+ │ Tests                                                          │ Créer    │ Basse    │
+ └────────────────────────────────────────────────────────────────┴──────────┴──────────┘
+ ---
+ Référence Guinée
+ ┌──────────────┬──────────┬───────────────┐
+ │  Opérateur   │ Préfixes │ USSD Marchand │
+ ├──────────────┼──────────┼───────────────┤
+ │ Orange Money │ 620-629  │ *144*4*1*     │
+ ├──────────────┼──────────┼───────────────┤
+ │ MTN MoMo     │ 660-669  │ *156*1*       │
+ └──────────────┴──────────┴───────────────┘
+ Devise: GNF (Franc Guinéen) - entiers uniquement, pas de décimales
+
+ ---
+ Vérification
+
+ 1. Lancer l'app: flutter run
+ 2. Créer une vente test
+ 3. Générer QR et vérifier l'encodage
+ 4. Tester sélection Orange Money / MTN
+ 5. Vérifier génération code USSD
+ 6. Tester le polling de statut
+ 7. Vérifier la synchronisation offline/online
+ 8. Exécuter les tests: flutter test
+
+
+
+
+  Pour les transferts internationaux, configurez dans .env:
+  BUSINESS_BANK_NAME=Votre Banque
+  BUSINESS_BANK_ACCOUNT=Votre Numero de Compte
+  BUSINESS_BANK_IBAN=Votre IBAN
+  BUSINESS_BANK_SWIFT=Votre Code SWIFT
+
+  Flux de paiement
+
+  ┌─────────────────────────────────────────────────────────────────┐
+  │  TRANSFERT INTERNATIONAL (Reception)                            │
+  │                                                                 │
+  │  1. Client en France envoie 100€ via Flutterwave               │
+  │  2. Argent arrive sur VOTRE compte bancaire                    │
+  │  3. Vous recevez notification                                   │
+  │  4. Destinataire en Guinee entre le code dans l'app            │
+  │  5. App declenche paiement Orange Money/MTN vers destinataire  │
+  │                                                                 │
+  └─────────────────────────────────────────────────────────────────┘
+
+  Prochaines etapes
+
+  1. Obtenir un serveur (Heroku, Railway, DigitalOcean)
+  2. Creer compte Flutterwave pour les paiements carte
+  3. Contacter Orange Money Guinee pour API marchand
+  4. Contacter MTN MoMo Guinee pour API marchand
+  5. Deployer le backend sur le serveur
+  6. Mettre a jour l'URL API dans l'app Flutter
+  7. Publier sur Play Store
+
+
+
+Voici les prix des serveurs pour deployer PayGuinee:
+
+  Options Gratuites (pour commencer)
+  ┌──────────┬──────────────────────────┬────────────────────────────────┐                                                                                                    │ Service  │         Gratuit          │             Limite             │
+  ├──────────┼──────────────────────────┼────────────────────────────────┤                                                                                                    │ Railway  │ 500h/mois                │ Parfait pour demarrer          │
+  ├──────────┼──────────────────────────┼────────────────────────────────┤
+  │ Render   │ 750h/mois                │ Arret apres 15min inactivite   │
+  ├──────────┼──────────────────────────┼────────────────────────────────┤
+  │ Vercel   │ Illimite                 │ Fonctions serverless seulement │
+  ├──────────┼──────────────────────────┼────────────────────────────────┤
+  │ Supabase │ Base de donnees gratuite │ 500MB, 2 projets               │
+  └──────────┴──────────────────────────┴────────────────────────────────┘
+  Options Payantes (Production)
+
+  Hebergement Backend + Base de donnees
+  ┌───────────────┬───────────┬────────────────────────┐
+  │    Service    │ Prix/mois │         Inclus         │
+  ├───────────────┼───────────┼────────────────────────┤
+  │ Railway       │ $5        │ Backend + PostgreSQL   │
+  ├───────────────┼───────────┼────────────────────────┤
+  │ Render        │ $7        │ Backend toujours actif │
+  ├───────────────┼───────────┼────────────────────────┤
+  │ DigitalOcean  │ $6        │ VPS 1GB RAM            │
+  ├───────────────┼───────────┼────────────────────────┤
+  │ Heroku        │ $5-7      │ Backend + PostgreSQL   │
+  ├───────────────┼───────────┼────────────────────────┤
+  │ Hostinger VPS │ $4.99     │ VPS 1GB RAM            │
+  └───────────────┴───────────┴────────────────────────┘
+  VPS (Plus de controle)
+  ┌──────────────┬───────────┬─────┬──────────┐
+  │   Service    │ Prix/mois │ RAM │ Stockage │
+  ├──────────────┼───────────┼─────┼──────────┤
+  │ Hostinger    │ $4.99     │ 1GB │ 20GB SSD │
+  ├──────────────┼───────────┼─────┼──────────┤
+  │ DigitalOcean │ $6        │ 1GB │ 25GB SSD │
+  ├──────────────┼───────────┼─────┼──────────┤
+  │ Vultr        │ $6        │ 1GB │ 25GB SSD │
+  ├──────────────┼───────────┼─────┼──────────┤
+  │ Linode       │ $5        │ 1GB │ 25GB SSD │
+  ├──────────────┼───────────┼─────┼──────────┤
+  │ Contabo      │ $4.99     │ 4GB │ 50GB SSD │
+  └──────────────┴───────────┴─────┴──────────┘
+  Base de donnees PostgreSQL separee
+  ┌─────────────┬─────────┬────────────────┐
+  │   Service   │ Gratuit │     Payant     │
+  ├─────────────┼─────────┼────────────────┤
+  │ Supabase    │ 500MB   │ $25/mois (8GB) │
+  ├─────────────┼─────────┼────────────────┤
+  │ Neon        │ 512MB   │ $19/mois       │
+  ├─────────────┼─────────┼────────────────┤
+  │ Railway     │ Inclus  │ Inclus         │
+  ├─────────────┼─────────┼────────────────┤
+  │ ElephantSQL │ 20MB    │ $5/mois        │
+  └─────────────┴─────────┴────────────────┘
+  Ma Recommandation
+
+  Pour demarrer (Budget minimum)
+
+  Railway (Gratuit → $5/mois)
+  - Backend Node.js ✓
+  - PostgreSQL inclus ✓
+  - Deploiement facile ✓
+  - SSL gratuit ✓
+
+  Total: $0 - $5/mois
+
+  Pour production serieuse
+
+  DigitalOcean ou Hostinger VPS ($5-6/mois)
+  + Supabase PostgreSQL (Gratuit → $25/mois)
+
+  Total: $5 - $31/mois
+
+  Comparaison visuelle
+
+  Budget          Service              Recommande pour
+  ─────────────────────────────────────────────────────
+  $0/mois    →    Railway Free         Test/Demo
+  $5/mois    →    Railway Pro          Lancement
+  $6/mois    →    DigitalOcean         Production legere
+  $15/mois   →    DigitalOcean 2GB     Production moyenne
+  $30/mois   →    VPS + DB Pro         Production serieuse
+
+  Flutterwave (Paiements)
+  ┌────────────────────────┬─────────┐
+  │                        │  Frais  │
+  ├────────────────────────┼─────────┤
+  │ Inscription            │ Gratuit │
+  ├────────────────────────┼─────────┤
+  │ Cartes internationales │ 3.8%    │
+  ├────────────────────────┼─────────┤
+  │ Mobile Money           │ 1.4%    │
+  ├────────────────────────┼─────────┤
+  │ Retrait                │ $1-3    │
+  └────────────────────────┴─────────┘
+  ---
+  Je recommande: Railway pour commencer - gratuit et facile a deployer.
+
+  Voulez-vous que je vous montre comment deployer sur Railway?
+
+
+
+
+
+
+probleme! Voici comment ca peut fonctionner avec votre compte canadien:
+
+  Votre situation
+                                                                                                                                                                              ┌─────────────────────────────────────────────────────────────────┐
+  │  VOUS                                                           │                                                                                                         │                                                                 │
+  │  ✓ Compte bancaire au Canada (CAD)                             │
+  │  ✗ Pas de compte bancaire en Guinee                            │
+  │  ? Numero Orange Money / MTN MoMo en Guinee?                   │
+  │                                                                 │
+  └─────────────────────────────────────────────────────────────────┘
+
+  Solution: Flutterwave gere tout
+
+  Flutterwave peut:
+  - Recevoir les paiements (cartes, mobile money)
+  - Envoyer vers Orange Money / MTN en Guinee (Payout)
+  - Envoyer vers votre compte canadien
+
+  ┌─────────────────────────────────────────────────────────────────┐
+  │                                                                 │
+  │   Client en        Flutterwave         Destinataire en          │
+  │   France     →     (Plateforme)    →   Guinee                   │
+  │   Paie 100€        Garde l'argent      Recoit sur Orange Money │
+  │                           │                                     │
+  │                           ↓                                     │
+  │                    Votre compte                                 │
+  │                    au Canada                                    │
+  │                    (Vos commissions)                            │
+  │                                                                 │
+  └─────────────────────────────────────────────────────────────────┘
+
+  Flux concret
+
+  Transfert: France → Guinee
+
+  1. Marie (France) veut envoyer 100€ a Mamadou (Guinee)
+  2. Marie paie sur votre app avec sa carte
+  3. Flutterwave recoit 100€
+  4. Flutterwave envoie 935,000 GNF sur Orange Money de Mamadou
+  5. Vos frais (2%) = 2€ → vers votre compte Canada
+
+  Paiement QR local en Guinee
+
+  1. Client scanne QR du marchand
+  2. Client paie via Orange Money
+  3. Flutterwave recoit le paiement
+  4. Flutterwave paie le marchand sur son Orange Money
+  5. Vos frais (1%) → vers votre compte Canada
+
+  Ce qu'il vous faut
+  ┌─────────────────────────────┬─────────────┬───────────────────────────┐
+  │           Element           │ Obligatoire │     Comment l'obtenir     │
+  ├─────────────────────────────┼─────────────┼───────────────────────────┤
+  │ Compte Flutterwave Business │ ✓           │ flutterwave.com (gratuit) │
+  ├─────────────────────────────┼─────────────┼───────────────────────────┤
+  │ Compte bancaire Canada      │ ✓           │ Vous l'avez deja!         │
+  ├─────────────────────────────┼─────────────┼───────────────────────────┤
+  │ Numero Orange Money Guinee  │ Recommande  │ Carte SIM Orange Guinee   │
+  ├─────────────────────────────┼─────────────┼───────────────────────────┤
+  │ Numero MTN MoMo Guinee      │ Recommande  │ Carte SIM MTN Guinee      │
+  └─────────────────────────────┴─────────────┴───────────────────────────┘
+  Configuration Flutterwave
+
+  Quand vous creez votre compte Flutterwave:
+
+  Pays d'enregistrement: Canada
+  Devise principale: CAD
+  Devises acceptees: EUR, USD, GNF, XOF
+  Payout vers:
+    - Votre compte TD/RBC/etc au Canada
+    - Mobile Money Afrique (pour payer les destinataires)
+
+  Frais Flutterwave
+  ┌─────────────────────────────────┬───────┐
+  │            Operation            │ Frais │
+  ├─────────────────────────────────┼───────┤
+  │ Recevoir paiement carte         │ 2.9%  │
+  ├─────────────────────────────────┼───────┤
+  │ Recevoir mobile money           │ 1.4%  │
+  ├─────────────────────────────────┼───────┤
+  │ Payout vers mobile money Guinee │ ~1%   │
+  ├─────────────────────────────────┼───────┤
+  │ Retrait vers Canada             │ $3-5  │
+  └─────────────────────────────────┴───────┘
+  Avez-vous un numero guineen?
+
+  Si vous avez un numero Orange Money ou MTN MoMo en Guinee (meme sans compte bancaire), ca facilite les tests.
+
+  Voulez-vous que je vous guide pour:
+  1. Creer le compte Flutterwave?
+  2. Configurer les payouts vers la Guinee?
+
+
+
+
+
+
+> fait moi un document complet pour une presentation a la banque pour avoir un financement, tu vas crée un fichier word                                                     
+● Je vais creer un document complet pour la presentation bancaire.
+
+● Write(PayGuinee\documents\Dossier_Financement_PayGuinee.md)
+  ⎿  Wrote 1 lines to PayGuinee\documents\Dossier_Financement_PayGuinee.md
+     # DOSSIER DE DEMANDE DE FINANCEMENT
+
+     ---
+                                                                                                                                                                                 # PayGuinee
+     ## Solution de Paiement Mobile et Transferts Internationaux pour la Guinee                                                                                             
+     ---
+
+     **Document confidentiel**
+
+● J'ai cree le document. Laissez-moi aussi creer une version HTML qui peut etre ouverte dans Word directement.
+
+
+● J'ai cree deux fichiers dans C:\Users\oular\PayGuinee\documents\:
+
+  1. Dossier_Financement_PayGuinee.md - Version Markdown
+  2. Dossier_Financement_PayGuinee.html - Version HTML (ouvrable dans Word)                                                                                                 
+  Pour obtenir le document Word:                                                                                                                                            
+  Option 1: Ouvrir le HTML dans Word
+
+  1. Ouvrez le fichier Dossier_Financement_PayGuinee.html avec Microsoft Word
+  2. Word l'ouvrira directement avec la mise en forme
+  3. Enregistrez-le en .docx
+
+  Option 2: Via le navigateur
+
+  1. Ouvrez le fichier HTML dans Chrome/Edge
+  2. Faites Ctrl+P (Imprimer)
+  3. Choisissez "Enregistrer en PDF" ou "Microsoft Print to PDF"
+
+  Contenu du document (13 sections):
+
+  1. Resume Executif
+  2. Presentation de l'Entreprise
+  3. Problematique et Solution
+  4. Analyse du Marche
+  5. Modele Economique
+  6. Avantage Concurrentiel
+  7. Strategie de Developpement
+  8. Projections Financieres
+  9. Equipe Dirigeante
+  10. Demande de Financement (500 000 000 GNF)
+  11. Utilisation des Fonds
+  12. Analyse des Risques
+  13. Annexes
+
+  Le document est pret pour presentation a la banque avec tableaux financiers, projections sur 5 ans, et analyse complete du marche.
+
+✻ Crunched for 4m 20s
+                                                                                  
+  La section 9 inclut maintenant:                                                                                                                                             - Organigramme de la structure
+  - Equipe actuelle (Direction, Technique, Commercial)
+  - Plan de recrutement avec salaires
+  - Competences cles de l'equipe
+
+  Pour l'ouvrir dans Word:
+  1. Clic droit sur le fichier Dossier_Financement_PayGuinee_v2.html
+  2. "Ouvrir avec" → Microsoft Word
+  3. Enregistrer sous → Format .docx
+
+● J'ai termine l'implementation de toutes les fonctionnalites demandees. Voici un resume complet:
+
+  Fonctionnalites implementees                                                                                                                                              
+  1. Authentification complete                                                                                                                                              
+  - lib/features/auth/register_page.dart - Page d'inscription
+  - lib/features/auth/otp_verification_page.dart - Verification OTP
+  - lib/features/auth/login_page.dart - Connexion avec biometrie
+  - Routes backend: /api/auth/verify-otp, /api/auth/resend-otp
+
+  2. Nouveaux services
+
+  - lib/features/services/airtime_page.dart - Recharge credit telephone
+  - lib/features/services/bills_page.dart - Paiement factures (EDG, SEG, Canal+, etc.)
+  - lib/features/services/payment_request_page.dart - Demandes de paiement
+  - lib/features/services/savings_page.dart - Objectifs d'epargne
+  - backend/src/routes/services.routes.js - API pour tous ces services
+
+  3. Fonctionnalites Marchand
+
+  - lib/features/merchant/merchant_dashboard_page.dart - Tableau de bord avec statistiques
+  - lib/features/merchant/export_service.dart - Export CSV/Excel
+  - lib/features/merchant/products_catalog_page.dart - Catalogue produits
+  - lib/features/merchant/loyalty_program_page.dart - Programme de fidelite
+
+  4. Fonctionnalites Utilisateur
+
+  - lib/features/contacts/contacts_page.dart - Gestion contacts favoris
+  - lib/features/settings/settings_page.dart - Parametres complets
+  - lib/features/onboarding/onboarding_page.dart - Tutoriel d'introduction
+  - lib/data/models/contact.dart - Modele Contact avec SQLite
+
+  5. Services de base
+
+  - lib/core/services/notification_service.dart - Notifications push
+  - lib/core/services/biometric_service.dart - Authentification biometrique
+  - lib/core/services/pdf_service.dart - Generation de recus PDF
+  - lib/core/services/offline_service.dart - Mode hors ligne
+  - lib/core/theme/app_theme.dart - Themes clair/sombre
+  - lib/core/localization/app_localizations.dart - Multi-langue (FR, EN, Pular, Soussou, Malinke)
+
+  6. Mise a jour de main.dart
+
+  - Integration Provider pour theme et langue
+  - Navigation vers tous les nouveaux services
+  - Section "Services" avec 4 boutons (Credit, Factures, Demander, Epargne)
+
+  7. Dependances ajoutees (pubspec.yaml)
+
+  provider, local_auth, flutter_local_notifications, pdf, printing,
+  connectivity_plus, share_plus, fl_chart, csv, excel, intl, path_provider
+
+  8. Backend
+
+  - Routes OTP dans auth.routes.js
+  - Services routes dans services.routes.js (airtime, bills, savings, payment requests)
+  - Methodes verifyOtp et resendOtp dans auth.service.js
+
+  Pour tester l'application, executez:
+  flutter pub get
+  flutter run
+
+  Pour le backend:
+  cd backend
+  npm install
+  npm run dev
+
+✻ Churned for 16m 14s
+
+> je ne vois aucune fonctionnlité qu'on vient d'ajouter                                                                                                                       
+
+

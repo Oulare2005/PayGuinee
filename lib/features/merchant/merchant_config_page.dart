@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/services/api_service.dart';
+import '../../data/db/app_database.dart';
+import '../../main.dart';
 
 /// Configuration du marchand
 class MerchantConfigPage extends StatefulWidget {
@@ -428,11 +431,192 @@ class _MerchantConfigPageState extends State<MerchantConfigPage> {
                               ),
                       ),
                     ),
+
+                    const SizedBox(height: 32),
+                    const Divider(),
+                    const SizedBox(height: 16),
+
+                    // Section Gestion du compte
+                    Text(
+                      'Gestion du compte',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Bouton Se deconnecter
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _showLogoutDialog,
+                        icon: const Icon(Icons.logout),
+                        label: const Text('Se deconnecter'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          foregroundColor: Colors.orange.shade700,
+                          side: BorderSide(color: Colors.orange.shade700),
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    // Bouton Supprimer le compte
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _showDeleteAccountDialog,
+                        icon: const Icon(Icons.delete_forever),
+                        label: const Text('Supprimer le compte'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          foregroundColor: Colors.red.shade700,
+                          side: BorderSide(color: Colors.red.shade700),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
             ),
     );
+  }
+
+  void _showLogoutDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.logout, color: Colors.orange.shade700),
+            const SizedBox(width: 12),
+            const Text('Se deconnecter'),
+          ],
+        ),
+        content: const Text(
+          'Etes-vous sur de vouloir vous deconnecter ?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Annuler'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(context);
+              await _performLogout();
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.orange.shade700,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Se deconnecter'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _performLogout() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    // Effacer les donnees locales
+    await prefs.remove('merchant_name');
+    await prefs.remove('merchant_code');
+    await prefs.remove('merchant_phone');
+    await prefs.remove('auth_token');
+    await prefs.remove('current_user');
+
+    // Appel API (ignorer erreurs)
+    try {
+      await ApiService().logout();
+    } catch (_) {}
+
+    if (mounted) {
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const HomePage()),
+        (route) => false,
+      );
+    }
+  }
+
+  void _showDeleteAccountDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.warning_amber, color: Colors.red.shade700, size: 28),
+            const SizedBox(width: 12),
+            const Text('Supprimer le compte'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Attention: Cette action est irreversible !',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Toutes vos donnees seront supprimees definitivement :',
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '• Historique des transactions\n'
+              '• Configuration marchand\n'
+              '• Donnees de paiement',
+              style: TextStyle(color: Colors.grey.shade600),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Annuler'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(context);
+              await _performDeleteAccount();
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade700,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _performDeleteAccount() async {
+    // Effacer toutes les SharedPreferences
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.clear();
+
+    // Supprimer la base de donnees
+    await AppDatabase.deleteDb();
+
+    // Appel API (ignorer erreurs)
+    try {
+      await ApiService().deleteAccount();
+    } catch (_) {}
+
+    if (mounted) {
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const HomePage()),
+        (route) => false,
+      );
+    }
   }
 }
 
@@ -479,9 +663,9 @@ class _HelpProviderCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha:0.1),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withOpacity(0.3)),
+        border: Border.all(color: color.withValues(alpha:0.3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -530,7 +714,7 @@ class _HelpProviderCard extends StatelessWidget {
                     width: 20,
                     height: 20,
                     decoration: BoxDecoration(
-                      color: color.withOpacity(0.2),
+                      color: color.withValues(alpha:0.2),
                       shape: BoxShape.circle,
                     ),
                     child: Center(

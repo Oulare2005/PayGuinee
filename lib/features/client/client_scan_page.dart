@@ -2,10 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:provider/provider.dart';
 import '../../data/models/payment.dart';
 import '../payment/ussd_launcher.dart';
 import '../payment/config/orange_money_config.dart';
 import '../payment/config/mtn_momo_config.dart';
+import '../wallet/providers/wallet_provider.dart';
 
 /// Page de scan QR pour le client
 class ClientScanPage extends StatefulWidget {
@@ -22,6 +24,7 @@ class _ClientScanPageState extends State<ClientScanPage> {
   bool _isProcessing = false;
   Map<String, dynamic>? _paymentData;
   PaymentProvider? _selectedProvider;
+  bool _useWallet = false;
 
   @override
   void dispose() {
@@ -72,6 +75,7 @@ class _ClientScanPageState extends State<ClientScanPage> {
       _isScanning = true;
       _paymentData = null;
       _selectedProvider = null;
+      _useWallet = false;
     });
     _scannerController.start();
   }
@@ -94,7 +98,17 @@ class _ClientScanPageState extends State<ClientScanPage> {
   }
 
   Future<void> _processPayment() async {
-    if (_selectedProvider == null || _paymentData == null || _isProcessing) {
+    if (_paymentData == null || _isProcessing) {
+      return;
+    }
+
+    // Paiement par portefeuille
+    if (_useWallet) {
+      await _processWalletPayment();
+      return;
+    }
+
+    if (_selectedProvider == null) {
       return;
     }
 
@@ -135,6 +149,82 @@ class _ClientScanPageState extends State<ClientScanPage> {
         setState(() => _isProcessing = false);
       }
     }
+  }
+
+  Future<void> _processWalletPayment() async {
+    setState(() => _isProcessing = true);
+
+    try {
+      final merchant = _paymentData!['merchant'] as Map<String, dynamic>;
+      final payment = _paymentData!['payment'] as Map<String, dynamic>;
+
+      final merchantCode = merchant['code'] as String;
+      final merchantName = merchant['name'] as String;
+      final amount = payment['amount'] as int;
+
+      final provider = context.read<WalletProvider>();
+
+      if (!provider.hasSufficientBalance(amount)) {
+        _showError('Solde insuffisant dans votre portefeuille');
+        return;
+      }
+
+      final success = await provider.payMerchant(
+        amount: amount,
+        merchantCode: merchantCode,
+        merchantName: merchantName,
+      );
+
+      if (success) {
+        _showWalletPaymentSuccess(merchantName, amount);
+      } else {
+        _showError(provider.error ?? 'Erreur lors du paiement');
+      }
+    } catch (e) {
+      _showError('Erreur: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _isProcessing = false);
+      }
+    }
+  }
+
+  void _showWalletPaymentSuccess(String merchantName, int amount) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.check_circle, color: Colors.green, size: 32),
+            SizedBox(width: 12),
+            Text('Paiement reussi'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('${_formatAmount(amount)} GNF'),
+            const SizedBox(height: 8),
+            Text('payes a $merchantName'),
+            const SizedBox(height: 8),
+            Text(
+              'depuis votre portefeuille PayGuinee',
+              style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+            ),
+          ],
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context);
+              Navigator.pop(context, true);
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showPaymentInitiated(String ussdCode, {bool requiresUserAction = false}) {
@@ -329,7 +419,7 @@ class _ClientScanPageState extends State<ClientScanPage> {
         // Overlay avec cadre
         Container(
           decoration: BoxDecoration(
-            color: Colors.black.withOpacity(0.5),
+            color: Colors.black.withValues(alpha:0.5),
           ),
           child: Center(
             child: Container(
@@ -394,7 +484,7 @@ class _ClientScanPageState extends State<ClientScanPage> {
           child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.black.withOpacity(0.7),
+              color: Colors.black.withValues(alpha:0.7),
               borderRadius: BorderRadius.circular(12),
             ),
             child: const Column(
@@ -450,7 +540,7 @@ class _ClientScanPageState extends State<ClientScanPage> {
           end: Alignment.bottomCenter,
           colors: [
             Theme.of(context).colorScheme.primary,
-            Theme.of(context).colorScheme.primary.withOpacity(0.8),
+            Theme.of(context).colorScheme.primary.withValues(alpha:0.8),
           ],
         ),
       ),
@@ -494,6 +584,8 @@ class _ClientScanPageState extends State<ClientScanPage> {
   }
 
   Widget _buildPaymentOptions() {
+    final walletProvider = context.watch<WalletProvider>();
+
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: const BoxDecoration(
@@ -512,6 +604,22 @@ class _ClientScanPageState extends State<ClientScanPage> {
           ),
           const SizedBox(height: 16),
 
+          // Option Portefeuille PayGuinee
+          _PaymentProviderButton(
+            name: 'Portefeuille PayGuinee',
+            color: Colors.green,
+            icon: 'PG',
+            subtitle: 'Solde: ${walletProvider.formattedBalanceWithCurrency}',
+            isSelected: _useWallet,
+            onTap: () {
+              setState(() {
+                _useWallet = true;
+                _selectedProvider = null;
+              });
+            },
+          ),
+          const SizedBox(height: 12),
+
           // Boutons Orange Money et MTN
           Row(
             children: [
@@ -520,10 +628,11 @@ class _ClientScanPageState extends State<ClientScanPage> {
                   name: 'Orange Money',
                   color: Colors.orange,
                   icon: 'OM',
-                  isSelected: _selectedProvider == PaymentProvider.orangeMoney,
+                  isSelected: _selectedProvider == PaymentProvider.orangeMoney && !_useWallet,
                   onTap: () {
                     setState(() {
                       _selectedProvider = PaymentProvider.orangeMoney;
+                      _useWallet = false;
                     });
                   },
                 ),
@@ -534,10 +643,11 @@ class _ClientScanPageState extends State<ClientScanPage> {
                   name: 'MTN MoMo',
                   color: Colors.yellow.shade700,
                   icon: 'MTN',
-                  isSelected: _selectedProvider == PaymentProvider.mtnMomo,
+                  isSelected: _selectedProvider == PaymentProvider.mtnMomo && !_useWallet,
                   onTap: () {
                     setState(() {
                       _selectedProvider = PaymentProvider.mtnMomo;
+                      _useWallet = false;
                     });
                   },
                 ),
@@ -551,16 +661,18 @@ class _ClientScanPageState extends State<ClientScanPage> {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
-              onPressed: (_selectedProvider != null && !_isProcessing)
+              onPressed: ((_selectedProvider != null || _useWallet) && !_isProcessing)
                   ? _processPayment
                   : null,
               style: ElevatedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 16),
-                backgroundColor: _selectedProvider == PaymentProvider.orangeMoney
-                    ? Colors.orange
-                    : _selectedProvider == PaymentProvider.mtnMomo
-                        ? Colors.yellow.shade700
-                        : null,
+                backgroundColor: _useWallet
+                    ? Colors.green
+                    : _selectedProvider == PaymentProvider.orangeMoney
+                        ? Colors.orange
+                        : _selectedProvider == PaymentProvider.mtnMomo
+                            ? Colors.yellow.shade700
+                            : null,
                 foregroundColor: Colors.white,
               ),
               child: _isProcessing
@@ -588,6 +700,7 @@ class _PaymentProviderButton extends StatelessWidget {
   final String name;
   final Color color;
   final String icon;
+  final String? subtitle;
   final bool isSelected;
   final VoidCallback onTap;
 
@@ -595,6 +708,7 @@ class _PaymentProviderButton extends StatelessWidget {
     required this.name,
     required this.color,
     required this.icon,
+    this.subtitle,
     required this.isSelected,
     required this.onTap,
   });
@@ -608,7 +722,7 @@ class _PaymentProviderButton extends StatelessWidget {
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: isSelected ? color.withOpacity(0.15) : Colors.grey.shade100,
+          color: isSelected ? color.withValues(alpha:0.15) : Colors.grey.shade100,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isSelected ? color : Colors.grey.shade300,
@@ -643,6 +757,16 @@ class _PaymentProviderButton extends StatelessWidget {
                 color: isSelected ? color : Colors.black87,
               ),
             ),
+            if (subtitle != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                subtitle!,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.grey.shade600,
+                ),
+              ),
+            ],
             if (isSelected) ...[
               const SizedBox(height: 4),
               Icon(Icons.check_circle, color: color, size: 20),

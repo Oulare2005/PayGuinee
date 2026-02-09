@@ -22,16 +22,12 @@ class NetworkPaymentException extends PaymentException {
   final String? responseBody;
 
   NetworkPaymentException({
-    String code = 'NETWORK_ERROR',
-    String message = 'Erreur de connexion réseau. Veuillez vérifier votre connexion internet.',
+    super.code = 'NETWORK_ERROR',
+    super.message = 'Erreur de connexion réseau. Veuillez vérifier votre connexion internet.',
     this.statusCode,
     this.responseBody,
-    dynamic originalError,
-  }) : super(
-          code: code,
-          message: message,
-          originalError: originalError,
-        );
+    super.originalError,
+  });
 
   factory NetworkPaymentException.timeout() {
     return NetworkPaymentException(
@@ -99,7 +95,6 @@ class InvalidPhoneNumberException extends PaymentException {
         );
 
   static String _buildMessage(String phoneNumber, PaymentProvider provider) {
-    final providerName = provider.displayName;
     switch (provider) {
       case PaymentProvider.orangeMoney:
         return 'Le numéro $phoneNumber n\'est pas un numéro Orange Money valide. '

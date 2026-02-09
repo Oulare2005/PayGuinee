@@ -1,0 +1,343 @@
+// PayGuinee Database Schema
+// PostgreSQL database with Prisma ORM
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== USERS ====================
+
+model User {
+  id            String    @id @default(uuid())
+  phone         String    @unique
+  email         String?   @unique
+  passwordHash  String
+  firstName     String
+  lastName      String
+  role          UserRole  @default(USER)
+  status        UserStatus @default(PENDING)
+
+  // KYC Information
+  idType        String?   // CNI, PASSPORT, etc.
+  idNumber      String?
+  idExpiryDate  DateTime?
+  idVerified    Boolean   @default(false)
+
+  // Address
+  address       String?
+  city          String?
+  country       String    @default("GN")
+
+  // Merchant specific
+  isMerchant    Boolean   @default(false)
+  merchantCode  String?   @unique
+  businessName  String?
+
+  // Mobile Money accounts
+  orangeMoneyNumber  String?
+  mtnMomoNumber      String?
+
+  // Bank account for international transfers
+  bankName          String?
+  bankAccountNumber String?
+  bankIban          String?
+  bankSwift         String?
+
+  // Timestamps
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLoginAt   DateTime?
+
+  // Relations
+  sentTransfers      Transfer[]  @relation("Sender")
+  receivedTransfers  Transfer[]  @relation("Recipient")
+  transactions       Transaction[]
+  sessions           Session[]
+
+  @@index([phone])
+  @@index([merchantCode])
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token        String   @unique
+  deviceInfo   String?
+  ipAddress    String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([token])
+  @@index([userId])
+}
+
+enum UserRole {
+  USER
+  MERCHANT
+  AGENT
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  BLOCKED
+}
+
+// ==================== TRANSACTIONS ====================
+
+model Transaction {
+  id                String            @id @default(uuid())
+  reference         String            @unique
+  type              TransactionType
+  status            TransactionStatus @default(PENDING)
+
+  // User
+  userId            String
+  user              User              @relation(fields: [userId], references: [id])
+
+  // Amounts
+  amount            Decimal           @db.Decimal(20, 2)
+  currency          String            @default("GNF")
+  fees              Decimal           @db.Decimal(20, 2) @default(0)
+  totalAmount       Decimal           @db.Decimal(20, 2)
+
+  // Payment method
+  paymentMethod     PaymentMethod
+  provider          String?           // orange_money, mtn_momo, wave, flutterwave
+  providerReference String?
+
+  // QR Payment specific
+  merchantCode      String?
+  merchantName      String?
+
+  // Metadata
+  description       String?
+  metadata          Json?
+
+  // Error handling
+  errorCode         String?
+  errorMessage      String?
+
+  // Timestamps
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  completedAt       DateTime?
+
+  @@index([userId])
+  @@index([reference])
+  @@index([status])
+  @@index([createdAt])
+}
+
+enum TransactionType {
+  QR_PAYMENT        // Paiement via QR code
+  TRANSFER_SEND     // Envoi transfert international
+  TRANSFER_RECEIVE  // Reception transfert international
+  DEPOSIT           // Depot
+  WITHDRAWAL        // Retrait
+  REFUND            // Remboursement
+}
+
+enum TransactionStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  ORANGE_MONEY
+  MTN_MOMO
+  WAVE
+  CARD
+  BANK_TRANSFER
+  CASH
+}
+
+// ==================== INTERNATIONAL TRANSFERS ====================
+
+model Transfer {
+  id                  String          @id @default(uuid())
+  reference           String          @unique
+  type                TransferType
+  status              TransferStatus  @default(PENDING)
+
+  // Sender
+  senderId            String
+  sender              User            @relation("Sender", fields: [senderId], references: [id])
+  senderName          String
+  senderPhone         String
+  senderCountry       String
+
+  // Recipient
+  recipientId         String?
+  recipient           User?           @relation("Recipient", fields: [recipientId], references: [id])
+  recipientName       String
+  recipientPhone      String
+  recipientCountry    String
+
+  // Amounts
+  amountSent          Decimal         @db.Decimal(20, 2)
+  currencySent        String
+  amountReceived      Decimal         @db.Decimal(20, 2)
+  currencyReceived    String
+  exchangeRate        Decimal         @db.Decimal(20, 8)
+  fees                Decimal         @db.Decimal(20, 2)
+  totalCharged        Decimal         @db.Decimal(20, 2)
+
+  // Payout method
+  payoutMethod        PaymentMethod
+  payoutProvider      String?
+  payoutReference     String?
+
+  // Payment (how sender paid)
+  paymentMethod       PaymentMethod
+  paymentProvider     String?
+  paymentReference    String?
+
+  // Pickup code (for cash pickup)
+  pickupCode          String?         @unique
+  pickupExpiresAt     DateTime?
+
+  // Notes
+  note                String?
+  adminNote           String?
+
+  // Error handling
+  errorCode           String?
+  errorMessage        String?
+
+  // Timestamps
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  paidAt              DateTime?
+  completedAt         DateTime?
+
+  @@index([senderId])
+  @@index([recipientId])
+  @@index([reference])
+  @@index([pickupCode])
+  @@index([status])
+}
+
+enum TransferType {
+  SEND      // Sending from Guinea to abroad
+  RECEIVE   // Receiving in Guinea from abroad
+}
+
+enum TransferStatus {
+  PENDING           // Created, awaiting payment
+  PAID              // Payment received, processing
+  PROCESSING        // Being processed
+  READY_FOR_PICKUP  // Ready for recipient (cash pickup)
+  COMPLETED         // Successfully delivered
+  FAILED            // Failed
+  CANCELLED         // Cancelled by user
+  REFUNDED          // Refunded to sender
+  EXPIRED           // Pickup code expired
+}
+
+// ==================== EXCHANGE RATES ====================
+
+model ExchangeRate {
+  id              String   @id @default(uuid())
+  fromCurrency    String
+  toCurrency      String
+  rate            Decimal  @db.Decimal(20, 8)
+  source          String   @default("manual") // manual, api, etc.
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([fromCurrency, toCurrency])
+  @@index([fromCurrency, toCurrency])
+}
+
+// ==================== FEE CONFIGURATION ====================
+
+model FeeConfig {
+  id              String   @id @default(uuid())
+  name            String
+  type            FeeType
+  corridor        String?  // e.g., "GN_FR" for Guinea to France
+  transactionType TransactionType?
+
+  // Fee calculation
+  fixedAmount     Decimal  @db.Decimal(20, 2) @default(0)
+  percentage      Decimal  @db.Decimal(5, 4)  @default(0)
+  minFee          Decimal  @db.Decimal(20, 2) @default(0)
+  maxFee          Decimal? @db.Decimal(20, 2)
+  currency        String   @default("GNF")
+
+  // Validity
+  isActive        Boolean  @default(true)
+  validFrom       DateTime @default(now())
+  validTo         DateTime?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([corridor])
+  @@index([transactionType])
+}
+
+enum FeeType {
+  FLAT
+  PERCENTAGE
+  TIERED
+}
+
+// ==================== COUNTRIES & CURRENCIES ====================
+
+model Country {
+  code          String   @id // ISO 3166-1 alpha-2
+  name          String
+  nameFr        String
+  currency      String
+  phonePrefix   String
+  flag          String
+  isActive      Boolean  @default(true)
+  canSend       Boolean  @default(true)
+  canReceive    Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+// ==================== AUDIT LOG ====================
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  userId      String?
+  action      String
+  entity      String
+  entityId    String?
+  oldValue    Json?
+  newValue    Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+// ==================== SETTINGS ====================
+
+model Setting {
+  key         String   @id
+  value       String
+  description String?
+  updatedAt   DateTime @updatedAt
+}

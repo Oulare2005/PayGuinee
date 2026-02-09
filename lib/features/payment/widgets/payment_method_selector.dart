@@ -256,7 +256,7 @@ class _MethodCard extends StatelessWidget {
           duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: isSelected ? theme.primaryColor.withOpacity(0.1) : Colors.white,
+            color: isSelected ? theme.primaryColor.withValues(alpha:0.1) : Colors.white,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: isSelected ? theme.primaryColor : Colors.grey.shade300,
@@ -269,7 +269,7 @@ class _MethodCard extends StatelessWidget {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: isSelected
-                      ? theme.primaryColor.withOpacity(0.2)
+                      ? theme.primaryColor.withValues(alpha:0.2)
                       : Colors.grey.shade100,
                   borderRadius: BorderRadius.circular(8),
                 ),

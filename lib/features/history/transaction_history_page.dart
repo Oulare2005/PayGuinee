@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/localization/app_localizations.dart';
 import '../../data/models/payment.dart';
 import '../../data/repositories/payment_repository.dart';
 
@@ -59,7 +60,7 @@ class _TransactionHistoryPageState extends State<TransactionHistoryPage> {
     return buffer.toString().split('').reversed.join('');
   }
 
-  String _formatDate(DateTime date) {
+  String _formatDate(DateTime date, AppLocalizations l10n) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final yesterday = today.subtract(const Duration(days: 1));
@@ -67,9 +68,9 @@ class _TransactionHistoryPageState extends State<TransactionHistoryPage> {
 
     String dayStr;
     if (dateOnly == today) {
-      dayStr = "Aujourd'hui";
+      dayStr = l10n.today;
     } else if (dateOnly == yesterday) {
-      dayStr = 'Hier';
+      dayStr = l10n.yesterday;
     } else {
       dayStr = '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
     }
@@ -77,7 +78,7 @@ class _TransactionHistoryPageState extends State<TransactionHistoryPage> {
     final timeStr =
         '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
 
-    return '$dayStr à $timeStr';
+    return '$dayStr ${l10n.at} $timeStr';
   }
 
   Color _getStatusColor(PaymentStatus status) {
@@ -111,9 +112,11 @@ class _TransactionHistoryPageState extends State<TransactionHistoryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Historique'),
+        title: Text(l10n.history),
         backgroundColor: Theme.of(context).colorScheme.primary,
         foregroundColor: Colors.white,
         actions: [
@@ -126,12 +129,12 @@ class _TransactionHistoryPageState extends State<TransactionHistoryPage> {
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _payments.isEmpty
-              ? _buildEmptyState()
-              : _buildPaymentList(),
+              ? _buildEmptyState(l10n)
+              : _buildPaymentList(l10n),
     );
   }
 
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState(AppLocalizations l10n) {
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -142,16 +145,16 @@ class _TransactionHistoryPageState extends State<TransactionHistoryPage> {
             color: Colors.grey.shade400,
           ),
           const SizedBox(height: 16),
-          const Text(
-            'Aucune transaction',
-            style: TextStyle(
+          Text(
+            l10n.noTransaction,
+            style: const TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.bold,
             ),
           ),
           const SizedBox(height: 8),
           Text(
-            'Vos transactions apparaîtront ici',
+            l10n.transactionsAppearHere,
             style: TextStyle(color: Colors.grey.shade600),
           ),
         ],
@@ -159,7 +162,7 @@ class _TransactionHistoryPageState extends State<TransactionHistoryPage> {
     );
   }
 
-  Widget _buildPaymentList() {
+  Widget _buildPaymentList(AppLocalizations l10n) {
     return RefreshIndicator(
       onRefresh: _loadPayments,
       child: ListView.builder(
@@ -170,9 +173,10 @@ class _TransactionHistoryPageState extends State<TransactionHistoryPage> {
           return _TransactionCard(
             payment: payment,
             formatAmount: _formatAmount,
-            formatDate: _formatDate,
+            formatDate: (date) => _formatDate(date, l10n),
             getStatusColor: _getStatusColor,
             getStatusIcon: _getStatusIcon,
+            l10n: l10n,
           );
         },
       ),
@@ -186,6 +190,7 @@ class _TransactionCard extends StatelessWidget {
   final String Function(DateTime) formatDate;
   final Color Function(PaymentStatus) getStatusColor;
   final IconData Function(PaymentStatus) getStatusIcon;
+  final AppLocalizations l10n;
 
   const _TransactionCard({
     required this.payment,
@@ -193,21 +198,23 @@ class _TransactionCard extends StatelessWidget {
     required this.formatDate,
     required this.getStatusColor,
     required this.getStatusIcon,
+    required this.l10n,
   });
 
   @override
   Widget build(BuildContext context) {
     final statusColor = getStatusColor(payment.status);
     final isOrange = payment.provider == PaymentProvider.orangeMoney;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isDark ? Colors.grey.shade800 : Colors.white,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha:0.05),
             blurRadius: 10,
             offset: const Offset(0, 2),
           ),
@@ -229,8 +236,8 @@ class _TransactionCard extends StatelessWidget {
                   height: 48,
                   decoration: BoxDecoration(
                     color: isOrange
-                        ? Colors.orange.withOpacity(0.1)
-                        : Colors.yellow.withOpacity(0.2),
+                        ? Colors.orange.withValues(alpha:0.1)
+                        : Colors.yellow.withValues(alpha:0.2),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Center(
@@ -311,14 +318,16 @@ class _TransactionCard extends StatelessWidget {
   }
 
   void _showDetails(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) => Container(
         padding: const EdgeInsets.all(24),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        decoration: BoxDecoration(
+          color: isDark ? Colors.grey.shade900 : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -335,9 +344,9 @@ class _TransactionCard extends StatelessWidget {
             const SizedBox(height: 24),
 
             // Title
-            const Text(
-              'Détails de la transaction',
-              style: TextStyle(
+            Text(
+              l10n.transactionDetails,
+              style: const TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
               ),
@@ -345,15 +354,15 @@ class _TransactionCard extends StatelessWidget {
             const SizedBox(height: 24),
 
             // Details
-            _DetailRow(label: 'Montant', value: '${formatAmount(payment.amount)} GNF'),
-            _DetailRow(label: 'Opérateur', value: payment.provider.displayName),
-            _DetailRow(label: 'Méthode', value: payment.paymentMethod.displayName),
-            _DetailRow(label: 'Statut', value: payment.status.displayName),
-            _DetailRow(label: 'Date', value: formatDate(payment.createdAt)),
+            _DetailRow(label: l10n.amount, value: '${formatAmount(payment.amount)} GNF'),
+            _DetailRow(label: l10n.operator, value: payment.provider.displayName),
+            _DetailRow(label: l10n.method, value: payment.paymentMethod.displayName),
+            _DetailRow(label: l10n.status, value: payment.status.displayName),
+            _DetailRow(label: l10n.date, value: formatDate(payment.createdAt)),
             if (payment.phoneNumber != null)
-              _DetailRow(label: 'Téléphone', value: payment.phoneNumber!),
+              _DetailRow(label: l10n.phone, value: payment.phoneNumber!),
             if (payment.errorMessage != null)
-              _DetailRow(label: 'Erreur', value: payment.errorMessage!),
+              _DetailRow(label: l10n.error, value: payment.errorMessage!),
 
             const SizedBox(height: 24),
 
@@ -364,7 +373,7 @@ class _TransactionCard extends StatelessWidget {
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                 ),
-                child: const Text('Fermer'),
+                child: Text(l10n.close),
               ),
             ),
           ],

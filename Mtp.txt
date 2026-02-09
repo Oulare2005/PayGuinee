@@ -1,0 +1,13 @@
+ L'interface d'administration est maintenant complète. Voici le récapitulatif:
+
+  Interface Admin ajoutée                                                                                                                                                   
+  Accès à l'admin                                                                                                                                                           
+  1. Appui long sur le logo PayGuinée sur la page d'accueil
+  2. Paramètres > Panneau d'administration
+
+  Identifiants par défaut
+
+  - Utilisateur: admin
+  - Mot de passe: payguinee2024
+
+  Fonctionnalités Admin

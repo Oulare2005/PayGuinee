@@ -1,14 +1,10 @@
 import 'dart:async';
-import '../db/app_database.dart';
-import '../models/payment.dart';
-import '../models/sale.dart';
 import '../services/api_client.dart';
 import 'payment_repository.dart';
 import 'sale_repository.dart';
 
 /// Repository for handling data synchronization between local DB and backend
 class SyncRepository {
-  final AppDatabase _db;
   final ApiClient _apiClient;
   final PaymentRepository _paymentRepository;
   final SaleRepository _saleRepository;
@@ -17,12 +13,10 @@ class SyncRepository {
   DateTime? _lastSyncTime;
 
   SyncRepository({
-    AppDatabase? db,
     required ApiClient apiClient,
     PaymentRepository? paymentRepository,
     SaleRepository? saleRepository,
-  })  : _db = db ?? AppDatabase.instance,
-        _apiClient = apiClient,
+  })  : _apiClient = apiClient,
         _paymentRepository = paymentRepository ?? PaymentRepository(),
         _saleRepository = saleRepository ?? SaleRepository();
 
